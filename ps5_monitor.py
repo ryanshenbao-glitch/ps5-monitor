@@ -260,7 +260,15 @@ def main():
     args = parser.parse_args()
     address, password = mail_settings()
     configured = bool(address and password)
-    print("Gmail secrets:", "configured" if configured else "missing")
+    if configured:
+        print("Gmail secrets: configured")
+    else:
+        missing = []
+        if not address:
+            missing.append("GMAIL_ADDRESS")
+        if not password:
+            missing.append("GMAIL_APP_PASSWORD")
+        print("Missing Gmail secrets: " + ", ".join(missing))
     if args.check_mail:
         if not configured:
             raise SystemExit("Set GMAIL_ADDRESS and GMAIL_APP_PASSWORD in GitHub Actions secrets")
