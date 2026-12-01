@@ -268,6 +268,10 @@ def main():
         print("Gmail SMTP authentication succeeded")
         return
 
+    if args.dry_run and configured:
+        use_smtp(address, password)
+        print("Gmail SMTP authentication succeeded")
+
     current = check_all()
     for sku in (*PRODUCTS, *RETAILER_PAGES):
         state, price = current.get(sku, ("unknown", None))
