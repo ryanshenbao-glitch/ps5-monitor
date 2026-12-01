@@ -1,0 +1,25 @@
+# 放到 GitHub repo 的 .github/workflows/ps5-monitor.yml
+# GitHub 每 5 分鐘啟動一次（實際常會晚幾分鐘），每次在約 4.5 分鐘內每 60 秒檢查一次 momo / PChome
+name: PS5 restock monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:        # 可在 Actions 頁面手動按 Run 測試
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check stock
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          INTERVAL: "60"
+        run: timeout 270 python3 ps5_monitor.py || true
