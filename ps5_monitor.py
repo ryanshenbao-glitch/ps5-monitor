@@ -76,8 +76,10 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
 
 
-def fetch(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "zh-TW"})
+def fetch(url, timeout=20, headers=None):
+    h = {"User-Agent": UA, "Accept-Language": "zh-TW"}
+    h.update(headers or {})
+    req = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", errors="ignore")
 
@@ -99,16 +101,34 @@ def check_pchome():
 def check_momo():
     """momo 商品頁 <meta property="product:availability" content="in stock / out of stock">"""
     out = {}
+    headers = {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+        "Referer": "https://www.momoshop.com.tw/",
+        "Cache-Control": "no-cache",
+    }
     for code, name in MOMO_CODES.items():
-        url = f"https://www.momoshop.com.tw/goods/GoodsDetail.jsp?i_code={code}"
-        html = fetch(url)
-        m = re.search(r'product:availability"\s+content="([^"]+)"', html) or \
-            re.search(r'content="([^"]+)"\s+property="product:availability"', html)
-        if m:
-            in_stock = m.group(1).strip().lower() == "in stock"
-        else:
-            in_stock = ("售完補貨中" not in html) and any(w in html for w in BUY_WORDS)
-        out[f"momo｜{name}"] = (in_stock, url)
+        buy_url = f"https://www.momoshop.com.tw/goods/GoodsDetail.jsp?i_code={code}"
+        candidates = [
+            f"https://www.momoshop.com.tw/product/{code}",
+            buy_url,
+            f"https://m.momoshop.com.tw/goods.momo?i_code={code}",
+        ]
+        for url in candidates:
+            try:
+                html = fetch(url, headers=headers)
+            except Exception as e:
+                print(f"  ⚠️  momo {code} {url.split('/')[2]} 失敗：{e}")
+                continue
+            m = re.search(r'product:availability"\s+content="([^"]+)"', html) or \
+                re.search(r'content="([^"]+)"\s+property="product:availability"', html)
+            if m:
+                out[f"momo｜{name}"] = (m.group(1).strip().lower() == "in stock", buy_url)
+                break
+            if "售完補貨中" in html:
+                out[f"momo｜{name}"] = (False, buy_url)
+                break
+            # 讀到了但看不出狀態：換下一個網址
         time.sleep(random.uniform(1, 3))
     return out
 
@@ -186,7 +206,7 @@ def main():
         first = False
         if once:
             break
-        tw_hour = (datetime.utcnow().hour + 8) % 24   # 以台灣時間判斷半夜（雲端主機是 UTC）
+        tw_hour = (time.gmtime().tm_hour + 8) % 24   # 以台灣時間判斷半夜（雲端主機是 UTC）
         wait = min(NIGHT_INTERVAL, INTERVAL) if tw_hour in NIGHT_HOURS else INTERVAL
         time.sleep(max(30, wait + random.uniform(-15, 15)))
 
