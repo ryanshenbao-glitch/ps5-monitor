@@ -1,0 +1,45 @@
+name: PS5 Gmail delivery test
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ps5-mail-test.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event.created == false && github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run live stock check
+        run: python3 -u ps5_monitor.py --dry-run
+      - name: Send one labeled test email
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          python3 -u - <<'PY'
+          import os
+          from email.message import EmailMessage
+          from ps5_monitor import mail_settings, use_smtp
+
+          address, password = mail_settings()
+          if not (address and password):
+              raise SystemExit("Missing Gmail Actions settings")
+          run_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          mail = EmailMessage()
+          mail["Subject"] = "【PS5 補貨監測測試】GitHub Actions 寄信驗證"
+          mail["From"] = mail["To"] = address
+          mail.set_content(f"這是應你的要求從 GitHub Actions 寄出的測試信。GitHub 已完成一輪庫存檢查，這封信只用於確認寄送。\n執行紀錄：{run_url}")
+          try:
+              use_smtp(address, password, mail)
+          except OSError as error:
+              raise SystemExit(f"Gmail delivery failed: {type(error).__name__}")
+          print("Gmail accepted the test message")
+          PY
