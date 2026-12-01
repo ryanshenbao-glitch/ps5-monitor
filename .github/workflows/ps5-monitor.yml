@@ -22,4 +22,4 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           INTERVAL: "60"
-        run: timeout 270 python3 ps5_monitor.py || true
+        run: timeout 270 python3 -u ps5_monitor.py || true
