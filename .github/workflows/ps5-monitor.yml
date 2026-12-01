@@ -6,6 +6,7 @@ on:
     paths: [ps5_monitor.py, .github/workflows/ps5-monitor.yml]
   schedule:
     - cron: '2-57/5 * * * *'
+    - cron: '0 16 * * *' # Midnight in Taiwan (UTC+8)
   workflow_dispatch:
     inputs:
       check_mail:
@@ -43,11 +44,14 @@ jobs:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           CHECK_MAIL: ${{ inputs.check_mail }}
+          CRON_SCHEDULE: ${{ github.event.schedule }}
         run: |
           if [ "$CHECK_MAIL" = true ]; then
             python3 -u ps5_monitor.py --check-mail
           elif [ "$GITHUB_EVENT_NAME" = push ]; then
             python3 -u ps5_monitor.py --dry-run
+          elif [ "$CRON_SCHEDULE" = '0 16 * * *' ]; then
+            python3 -u ps5_monitor.py --midnight-report --state "$RUNNER_TEMP/ps5-stock.json"
           else
             python3 -u ps5_monitor.py --state "$RUNNER_TEMP/ps5-stock.json"
           fi
