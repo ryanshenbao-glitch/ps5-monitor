@@ -10,6 +10,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from email.message import EmailMessage
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -251,7 +252,7 @@ def use_smtp(address, password, message=None):
             server.send_message(message)
 
 
-def notify(items, address, password, midnight_links=None):
+def notify(items, address, password, midnight_links=None, snapshot=None):
     lines = []
     restocked = 0
     for sku, state, price in items:
@@ -280,7 +281,36 @@ def notify(items, address, password, midnight_links=None):
     else:
         mail["Subject"] = f"【PS5 缺貨】{sold_out} 項商品已售完"
     mail["From"] = mail["To"] = address
+    status_names = {
+        "available": "🟢 有貨，可購買",
+        "sold_out": "🔴 缺貨",
+        "notify_me": "🔴 缺貨，顯示到貨通知",
+        "over_budget": "🟠 有貨但高於價格上限",
+        "unknown": "⚪ 本輪未確認"
+    }
+    rows = []
+    if snapshot is not None:
+        lines.append("本輪全部追蹤商品狀態")
+        lines.append("查詢時間（台灣） " + datetime.now(TAIPEI).strftime("%Y/%m/%d %H:%M"))
+        for sku in (*PRODUCTS, *RETAILER_PAGES):
+            shop, title, url = listing(sku)
+            state, price = snapshot.get(sku, ("unknown", None))
+            label = status_names[state]
+            amount = f"NT${price:,}" if price is not None else "未確認"
+            lines.append(f"{shop}｜{title}｜{label}｜{amount}\n{url}")
+            rows.append(
+                f'<tr><td>{escape(shop)}</td><td><a href="{escape(url, quote=True)}">{escape(title)}</a></td>'
+                f'<td>{escape(amount)}</td><td>{escape(label)}</td></tr>'
+            )
     mail.set_content("\n\n".join(lines))
+    if rows:
+        intro = escape("\n".join(lines[:1]))
+        mail.add_alternative(
+            f'<p>{intro}</p><p>查詢時間（台灣） {datetime.now(TAIPEI).strftime("%Y/%m/%d %H:%M")}</p>'
+            '<table border="1" cellpadding="6" cellspacing="0"><tr><th>通路</th><th>商品連結</th>'
+            '<th>本輪價格</th><th>庫存狀態</th></tr>' + "".join(rows) + "</table>",
+            subtype="html"
+        )
     use_smtp(address, password, mail)
 
 
@@ -339,7 +369,7 @@ def main():
         ]
     should_send = bool(alerts) or midnight_links is not None
     if should_send and configured:
-        notify(alerts, address, password, midnight_links)
+        notify(alerts, address, password, midnight_links, current)
         print(f"Email accepted by Gmail for {len(alerts)} stock change(s)")
         if midnight_links is not None:
             print(f"Midnight report sent with {len(midnight_links)} product link(s)")
