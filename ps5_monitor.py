@@ -266,12 +266,12 @@ def notify(items, address, password, midnight_links=None):
     if midnight_links is not None:
         mail["Subject"] = "【PS5 午夜庫存】到貨通知清單"
         lines.insert(0, "查詢時間（台灣） " + datetime.now(TAIPEI).strftime("%Y/%m/%d %H:%M"))
-        lines.append("PChome、momo 仍顯示「到貨通知」的商品")
+        lines.append("PChome、momo 顯示缺貨或到貨通知的商品")
         lines.extend(
             f"{shop}｜{title}\n{url}" for shop, title, url in midnight_links
         )
         if not midnight_links:
-            lines.append("本輪未確認到顯示「到貨通知」的商品。")
+            lines.append("本輪未確認到缺貨或到貨通知的商品。")
         lines.append("只列本輪確認的狀態。")
     elif restocked and sold_out:
         mail["Subject"] = f"【PS5 庫存變動】{restocked} 項補貨、{sold_out} 項缺貨"
@@ -335,7 +335,7 @@ def main():
     if args.midnight_report and previous.get(MIDNIGHT_REPORT_KEY) != report_date:
         midnight_links = [
             listing(sku) for sku, (state, _) in current.items()
-            if state == "notify_me" and (sku in PRODUCTS or sku.startswith("momo:"))
+            if state in OUT_OF_STOCK and (sku in PRODUCTS or sku.startswith("momo:"))
         ]
     should_send = bool(alerts) or midnight_links is not None
     if should_send and configured:
