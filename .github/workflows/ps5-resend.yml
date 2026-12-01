@@ -1,0 +1,31 @@
+name: Resend PS5 inventory report
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ps5-resend.yml]
+permissions:
+  contents: read
+jobs:
+  resend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Refresh inventory and email report
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          python3 -u - <<'PY'
+          from ps5_monitor import check_all, notify, mail_settings, listing, OUT_OF_STOCK, PRODUCTS
+          current = check_all()
+          address, password = mail_settings()
+          if not (address and password):
+              raise SystemExit("Missing email settings")
+          links = [listing(sku) for sku, (state, _) in current.items()
+                   if state in OUT_OF_STOCK and (sku in PRODUCTS or sku.startswith("momo:"))]
+          notify([], address, password, links, current)
+          print("Refreshed inventory report accepted by Gmail")
+          PY
