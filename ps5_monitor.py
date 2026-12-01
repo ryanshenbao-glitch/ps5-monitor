@@ -8,9 +8,11 @@ import smtplib
 import ssl
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from email.message import EmailMessage
 from html.parser import HTMLParser
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
@@ -220,6 +222,8 @@ def check_all():
 
 
 OUT_OF_STOCK = {"sold_out", "notify_me"}
+MIDNIGHT_REPORT_KEY = "_midnight_report_date"
+TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 def stock_changes(previous, current):
@@ -247,7 +251,7 @@ def use_smtp(address, password, message=None):
             server.send_message(message)
 
 
-def notify(items, address, password):
+def notify(items, address, password, midnight_links=None):
     lines = []
     restocked = 0
     for sku, state, price in items:
@@ -259,7 +263,17 @@ def notify(items, address, password):
         lines.append(f"{shop}｜{title}｜{label}{price_text}\n{url}")
     mail = EmailMessage()
     sold_out = len(items) - restocked
-    if restocked and sold_out:
+    if midnight_links is not None:
+        mail["Subject"] = "【PS5 午夜庫存】到貨通知清單"
+        lines.insert(0, "查詢時間（台灣） " + datetime.now(TAIPEI).strftime("%Y/%m/%d %H:%M"))
+        lines.append("PChome、momo 仍顯示「到貨通知」的商品")
+        lines.extend(
+            f"{shop}｜{title}\n{url}" for shop, title, url in midnight_links
+        )
+        if not midnight_links:
+            lines.append("本輪未確認到顯示「到貨通知」的商品。")
+        lines.append("只列本輪確認的狀態。")
+    elif restocked and sold_out:
         mail["Subject"] = f"【PS5 庫存變動】{restocked} 項補貨、{sold_out} 項缺貨"
     elif restocked:
         mail["Subject"] = f"【PS5 補貨】有 {restocked} 項可購買"
@@ -276,6 +290,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--check-mail", action="store_true")
+    modes.add_argument("--midnight-report", action="store_true")
     args = parser.parse_args()
     address, password = mail_settings()
     configured = bool(address and password)
@@ -309,18 +324,32 @@ def main():
         return
 
     previous = json.loads(args.state.read_text()) if args.state.exists() else {}
-    if not isinstance(previous, dict) or any(state not in STATES for state in previous.values()):
+    if not isinstance(previous, dict) or any(
+        state not in STATES for sku, state in previous.items() if sku != MIDNIGHT_REPORT_KEY
+    ):
         raise ValueError("Invalid saved stock state")
 
     alerts = stock_changes(previous, current)
-    if alerts and configured:
-        notify(alerts, address, password)
-        print(f"Email accepted by Gmail for {len(alerts)} product(s)")
-    elif alerts:
+    report_date = datetime.now(TAIPEI).date().isoformat()
+    midnight_links = None
+    if args.midnight_report and previous.get(MIDNIGHT_REPORT_KEY) != report_date:
+        midnight_links = [
+            listing(sku) for sku, (state, _) in current.items()
+            if state == "notify_me" and (sku in PRODUCTS or sku.startswith("momo:"))
+        ]
+    should_send = bool(alerts) or midnight_links is not None
+    if should_send and configured:
+        notify(alerts, address, password, midnight_links)
+        print(f"Email accepted by Gmail for {len(alerts)} stock change(s)")
+        if midnight_links is not None:
+            print(f"Midnight report sent with {len(midnight_links)} product link(s)")
+    elif should_send:
         print("Pending stock notification: Gmail secrets are missing")
 
     pending = {sku for sku, _, _ in alerts} if not configured else set()
     updated = {**previous, **{sku: state for sku, (state, _) in current.items() if sku not in pending}}
+    if midnight_links is not None and configured:
+        updated[MIDNIGHT_REPORT_KEY] = report_date
     if updated != previous:
         temporary = args.state.with_suffix(".tmp")
         temporary.write_text(json.dumps(updated, sort_keys=True) + "\n")
