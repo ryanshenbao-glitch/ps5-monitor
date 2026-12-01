@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read public retailer purchase status and email on newly eligible stock."""
+"""Read public retailer purchase status and email on verified stock changes."""
 
 import argparse
 import json
@@ -219,11 +219,19 @@ def check_all():
     return current
 
 
-def new_stock(previous, current):
-    return [
-        (sku, price) for sku, (state, price) in current.items()
-        if state == "available" and previous.get(sku) in ("sold_out", "notify_me", "over_budget")
-    ]
+OUT_OF_STOCK = {"sold_out", "notify_me"}
+
+
+def stock_changes(previous, current):
+    changes = []
+    for sku, (state, price) in current.items():
+        prior = previous.get(sku)
+        if state == "available" and prior in OUT_OF_STOCK | {"over_budget"}:
+            changes.append((sku, state, price))
+        elif sku in PRODUCTS or sku.startswith("momo:"):
+            if prior == "available" and state in OUT_OF_STOCK:
+                changes.append((sku, state, price))
+    return changes
 
 
 def mail_settings():
@@ -241,11 +249,22 @@ def use_smtp(address, password, message=None):
 
 def notify(items, address, password):
     lines = []
-    for sku, price in items:
+    restocked = 0
+    for sku, state, price in items:
         shop, title, url = listing(sku)
-        lines.append(f"{shop}｜{title} NT${price:,}\n{url}")
+        available = state == "available"
+        restocked += available
+        label = "補貨，可購買" if available else ("缺貨，頁面顯示到貨通知" if state == "notify_me" else "缺貨")
+        price_text = f" NT${price:,}" if price is not None else ""
+        lines.append(f"{shop}｜{title}｜{label}{price_text}\n{url}")
     mail = EmailMessage()
-    mail["Subject"] = f"【PS5 補貨】有 {len(items)} 項可購買"
+    sold_out = len(items) - restocked
+    if restocked and sold_out:
+        mail["Subject"] = f"【PS5 庫存變動】{restocked} 項補貨、{sold_out} 項缺貨"
+    elif restocked:
+        mail["Subject"] = f"【PS5 補貨】有 {restocked} 項可購買"
+    else:
+        mail["Subject"] = f"【PS5 缺貨】{sold_out} 項商品已售完"
     mail["From"] = mail["To"] = address
     mail.set_content("\n\n".join(lines))
     use_smtp(address, password, mail)
@@ -293,14 +312,14 @@ def main():
     if not isinstance(previous, dict) or any(state not in STATES for state in previous.values()):
         raise ValueError("Invalid saved stock state")
 
-    alerts = new_stock(previous, current)
+    alerts = stock_changes(previous, current)
     if alerts and configured:
         notify(alerts, address, password)
         print(f"Email accepted by Gmail for {len(alerts)} product(s)")
     elif alerts:
-        print("Pending restock notification: Gmail secrets are missing")
+        print("Pending stock notification: Gmail secrets are missing")
 
-    pending = {sku for sku, _ in alerts} if not configured else set()
+    pending = {sku for sku, _, _ in alerts} if not configured else set()
     updated = {**previous, **{sku: state for sku, (state, _) in current.items() if sku not in pending}}
     if updated != previous:
         temporary = args.state.with_suffix(".tmp")
